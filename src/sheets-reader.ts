@@ -6,7 +6,7 @@ export class SheetsError extends Error {
   code:'offline'|'authorization'|'source'|'structure';
   constructor(code:'offline'|'authorization'|'source'|'structure') {super({offline:'Sin conexión. Conservamos la última programación.',authorization:'Conecta Google Sheets para autorizar la lectura.',source:'No se pudo actualizar Google Sheets. La copia anterior se conserva.',structure:'La estructura o consolidación de la hoja cambió. Revisa la conexión antes de confiar en la programación.'}[code]);this.code=code;}
 }
-export async function readSchedule(token:string, settings:ScheduleSettings, procedures:Procedure[], day:string, request:typeof fetch=fetch,onLive?:(live:LiveSchedule)=>void) {
+export async function readSchedule(token:string, settings:ScheduleSettings, procedures:Procedure[], day:string, request:typeof fetch=fetch,onLive?:(live:LiveSchedule)=>void, includePatientNames=true) {
   if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new SheetsError('offline');
   const base=`https://sheets.googleapis.com/v4/spreadsheets/${settings.spreadsheet}`;
   async function get(path:string, params:URLSearchParams) {
@@ -30,7 +30,7 @@ export async function readSchedule(token:string, settings:ScheduleSettings, proc
   const u=headers[0]?.values?.[0]??[],h=headers[1]?.values?.[0]??[];
   if(!/^Date/.test(String(u[0]))||u[1]!=='Time'||normalize(String(u[4]))!=='pathology'||u[5]!=='Source')throw new SheetsError('structure');
   if(settings.includeHGM&&(h[0]!=='Followup'||h[1]!=='Status'||h[3]!=='Intervencion'||h[4]!=='Time'||h[10]!=='Procedimiento'))throw new SheetsError('structure');
-  if(onLive&&(u[2]!=='Patient Name'||(settings.includeHGM&&h[5]!=='Name Patient')))throw new SheetsError('structure');
+  if(onLive&&includePatientNames&&(u[2]!=='Patient Name'||(settings.includeHGM&&h[5]!=='Name Patient')))throw new SheetsError('structure');
   const params=new URLSearchParams({ranges:"'Upcoming'!A2",includeGridData:'true',fields:'sheets(data(rowData(values(userEnteredValue(formulaValue)))))'});
   const formulaData=await get('',params);
   const formula=formulaData.sheets?.flatMap((s:any)=>s.data??[]).flatMap((d:any)=>d.rowData??[]).flatMap((r:any)=>r.values??[]).map((v:any)=>v.userEnteredValue?.formulaValue).find((f:unknown)=>typeof f==='string');
@@ -53,7 +53,7 @@ export async function readSchedule(token:string, settings:ScheduleSettings, proc
   if(rows.some(r=>r.date!==undefined&&r.date!==''&&r.date!=='No upcoming procedures'&&!sheetDay(r.date)))throw new SheetsError('structure');
   // Names are fetched only for tomorrow's active rows, abbreviated immediately, and never persisted.
   const targetRows=rows.filter(r=>!r.canceled&&sheetDay(r.date)===day);
-  if(onLive){
+  if(onLive&&includePatientNames){
     if(targetRows.length>2000)throw new SheetsError('structure');
     for(let offset=0;offset<targetRows.length;offset+=100){
       const batch=targetRows.slice(offset,offset+100);

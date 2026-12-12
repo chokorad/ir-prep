@@ -1,9 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {backup, entity, newMaterial, newProcedure, newItem, createCase, roomReady} from '../src/domain.ts';
-import {newCart, startCart, countCart, resetCartCount, closeCart, cartReady, cartState, cartWhatsapp, newSettings, projectSchedule, forecast, failedSchedule, scheduleFresh, tomorrow, sheetDay} from '../src/logistics.ts';
+import {newCart, startCart, countCart, resetCartCount, closeCart, cartReady, cartState, cartWhatsapp, newSettings, projectSchedule, forecast, failedSchedule, scheduleFresh, tomorrow, sheetDay, closingScheduleDays} from '../src/logistics.ts';
 import {readSchedule, SheetsError} from '../src/sheets-reader.ts';
 import {abbreviatedPatient} from '../src/live-details.ts';
+
+test('cierre anticipa el lunes desde el viernes y conserva el día siguiente',()=>{
+  const zone='America/Mexico_City';
+  assert.deepEqual(closingScheduleDays(new Date('2026-12-12T03:00:00Z'),zone),
+    {nextDay:'2026-12-12',monday:'2026-12-14'});
+  assert.deepEqual(closingScheduleDays(new Date('2026-12-12T18:00:00Z'),zone),
+    {nextDay:'2026-12-13',monday:'2026-12-14'});
+  assert.deepEqual(closingScheduleDays(new Date('2026-12-13T18:00:00Z'),zone),
+    {nextDay:'2026-12-14',monday:undefined});
+  assert.deepEqual(closingScheduleDays(new Date('2027-12-31T18:00:00Z'),zone),
+    {nextDay:'2028-01-01',monday:'2028-01-03'});
+});
 
 const material={...newMaterial(),name:'Consumible ficticio',consumable:true};
 const protocol={...newProcedure(),name:'Procedimiento ficticio'};
@@ -141,4 +153,12 @@ test('detalle conectado: nombre abreviado en memoria, nunca en programación ni 
   assert.doesNotMatch(JSON.stringify(payload),/Ana|Bruno|Confidencial|Apellido|Alias de prueba/);
   const nameCall=mock.calls.find(c=>new URL(c.url).searchParams.get('ranges')==="'Upcoming'!C2:C2");
   assert.deepEqual(new URL(nameCall.url).searchParams.getAll('ranges'),["'Upcoming'!C2:C2","'HGM'!F2:F2"]);
+});
+
+test('consulta anticipada muestra el procedimiento sin leer nombres de pacientes',async()=>{
+  const mock=fakeSheets();let live;
+  const persisted=await readSchedule('token',settings,[protocol],'2026-11-20',mock.request,value=>{live=value;},false);
+  assert.equal(live.details[persisted.events[0].id][0].procedure,'Alias de prueba');
+  assert.ok(Object.values(live.details).flat().every(row=>row.patient===''));
+  assert.ok(mock.calls.every(call=>new URL(call.url).searchParams.getAll('ranges').every(range=>!/^'(Upcoming|HGM)'![CF]/.test(range))));
 });

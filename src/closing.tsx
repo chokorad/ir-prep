@@ -3,7 +3,7 @@ import {ClipboardList, Copy, Plus, RefreshCw, Settings, ShoppingCart, MoreHorizo
 import {date, uid, newMaterial, type Entity, type Material, type Preparation, type Procedure} from './domain';
 import {Field, errorText} from './editors';
 import {Modal, shortDate} from './widgets';
-import {cartMissing, cartReady, cartState, cartWhatsapp, closeCart, countCart, resetCartCount, dayInZone, demandWhatsapp, failedSchedule, forecast, newCart, newSettings, normalize, scheduleFresh, startCart, tomorrow} from './logistics';
+import {cartMissing, cartReady, cartState, cartWhatsapp, closeCart, countCart, resetCartCount, dayInZone, demandWhatsapp, failedSchedule, forecast, newCart, newSettings, normalize, scheduleFresh, startCart, closingScheduleDays} from './logistics';
 import type {CartReview, CartTemplate, Schedule, ScheduleSettings} from './logistics-schema';
 import type {LiveSchedule} from './live-details';
 import {authorizeSheets, readSchedule, SheetsError} from './sheets';
@@ -18,7 +18,11 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
   const reviews=records.filter((r):r is CartReview=>r.kind==='cart-review').sort((a,b)=>b.date.localeCompare(a.date));
   const [selected,select]=useState<string>();
   const review=selected?reviews.find(r=>r.id===selected):reviews.find(r=>r.day===dayInZone());
-  const today=dayInZone();const target=tomorrow(new Date(),settings.timeZone);
+  const today=dayInZone();
+  const {nextDay,monday}=closingScheduleDays(new Date(),settings.timeZone);
+  const [selectedScheduleDay,setSelectedScheduleDay]=useState<string>();
+  const target=selectedScheduleDay===nextDay?nextDay:monday??nextDay;
+  const targetLabel=target===nextDay?'mañana':'el lunes';
   const snapshots=records.filter((r):r is Schedule=>r.kind==='schedule').sort((a,b)=>b.day.localeCompare(a.day));
   const currentDownload=snapshots.find(s=>s.day===target);
   const cached=currentDownload?.fetchedAt?currentDownload:snapshots.find(s=>!!s.fetchedAt)??currentDownload;
@@ -39,7 +43,7 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
     try {
       if(!navigator.onLine)throw new SheetsError('offline');
       if(!auth||auth.expires<=Date.now())throw new SheetsError('authorization');
-      next=await readSchedule(auth.token,settings,procedures,target,fetch,details=>{if(navigator.onLine&&document.visibilityState==='visible')setLive(details);});
+      next=await readSchedule(auth.token,settings,procedures,target,fetch,details=>{if(navigator.onLine&&document.visibilityState==='visible')setLive(details);},target===nextDay);
     } catch(e) {
       const code=e instanceof SheetsError?e.code:'source';
       if(code==='authorization')setAccess(undefined);
@@ -60,7 +64,7 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
     const key=`${target}:${access?.expires??0}:${online}:${Math.floor(clock/900000)}`;
     if(cartOnly||!access||!online||busy||auto.current===key)return;
     auto.current=key;void run(()=>refresh());
-  },[cartOnly,access?.expires,online,target,clock,JSON.stringify(settings),JSON.stringify(procedures.map(p=>[p.id,p.name]))]);
+  },[cartOnly,access?.expires,online,target,nextDay,clock,busy,JSON.stringify(settings),JSON.stringify(procedures.map(p=>[p.id,p.name]))]);
   useEffect(()=>{
     if(!access||!signedIn){setLive(undefined);return;}
     const timeout=window.setTimeout(()=>setLive(undefined),Math.max(0,access.expires-Date.now()));
@@ -91,7 +95,11 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
       <details><summary>Historial de revisiones ({reviews.length})</summary><div className="stack compact">{reviews.map(r=><button key={r.id} onClick={()=>select(r.id)}>{r.day} · {shortDate(r.date)} · {r.outcome==='ready'?'Carrito listo':r.outcome==='pending'?'Revisado con pendientes':'En revisión'}</button>)}</div></details>
     </section>
     {!cartOnly&&<section className="panel stack">
-      <div className="between wrap"><h2><ClipboardList size={20}/> Procedimientos de mañana</h2><button onClick={()=>setModal('settings')}><Settings size={16}/> Conexión y equivalencias</button></div>
+      <div className="between wrap"><h2><ClipboardList size={20}/> {target===nextDay?'Procedimientos de mañana':'Procedimientos del lunes'}</h2><button onClick={()=>setModal('settings')}><Settings size={16}/> Conexión y equivalencias</button></div>
+      {monday&&<div className="actions" role="group" aria-label="Fecha de programación">
+        <button className={target===monday?'selected':undefined} disabled={busy} aria-pressed={target===monday} onClick={()=>setSelectedScheduleDay(monday)}>Lunes · {monday}</button>
+        <button className={target===nextDay?'selected':undefined} disabled={busy} aria-pressed={target===nextDay} onClick={()=>setSelectedScheduleDay(nextDay)}>Mañana · {nextDay}</button>
+      </div>}
       <p>{target} · Zona horaria de la hoja: {settings.timeZone}. Lectura de Upcoming{settings.includeHGM?' + HGM':''}.</p>
       <div className="actions"><button disabled={busy||!online||!signedIn} onClick={()=>void run(async()=>{const next=await authorizeSheets();setAccess(next);auto.current=`${target}:${next.expires}:${online}:${Math.floor(clock/900000)}`;await refresh(next);})}>Conectar Google Sheets (solo lectura)</button>
         <button disabled={busy} onClick={()=>void run(()=>refresh())}><RefreshCw size={16}/> Actualizar programación</button>
@@ -102,8 +110,8 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
       {!access&&<p className="muted">Autoriza la lectura en Google para actualizar. El permiso de ChatGPT no se comparte con la PWA.</p>}
       {latestAttempt?.error!=='none'&&latestAttempt?.error&&<p className="error">{({offline:'Sin conexión',authorization:'Autorización de Sheets pendiente',source:'Error al consultar la hoja',structure:'Estructura de hoja modificada'})[latestAttempt.error]}. Conservamos la última descarga correcta.</p>}
       {cached&&cached.day!==target&&<details><summary>Ver última programación descargada — posiblemente desactualizada</summary>{cached.events.map(e=><p key={e.id}>{e.time} · {procedures.find(p=>p.id===e.protocol)?.name??'Sin protocolo configurado'} · {e.count} procedimiento(s)</p>)}</details>}
-      {fresh&&!relevant.length&&<p>No hay procedimientos programados para mañana en las fuentes consultadas.</p>}
-      {!visibleLive&&relevant.length>0&&<p className="muted">Conecta o actualiza Sheets para ver el procedimiento original y un nombre abreviado. Esos detalles no se guardan en la copia offline.</p>}
+      {fresh&&!relevant.length&&<p>No hay procedimientos programados para {targetLabel} en las fuentes consultadas.</p>}
+      {!visibleLive&&relevant.length>0&&<p className="muted">Conecta o actualiza Sheets para ver {target===nextDay?'el procedimiento original y un nombre abreviado':'el procedimiento original'}. Esos detalles no se guardan en la copia offline.</p>}
       {relevant.map(e=>{const p=procedures.find(p=>p.id===e.protocol),details=visibleLive?.details[e.id];return <article className="logistics-row schedule-card" key={e.id}>
         <span className="schedule-time">{e.time}</span>
         {details?.length?<div className="schedule-live">{details.map((detail,n)=><div className="schedule-person" key={n}><strong>{detail.procedure||p?.name||'Procedimiento por aclarar'}</strong>{detail.patient&&<span className="patient-reference">Nombre abreviado: {detail.patient}</span>}</div>)}</div>:<strong>{e.count} × {p?.name??'Procedimiento por vincular'}</strong>}

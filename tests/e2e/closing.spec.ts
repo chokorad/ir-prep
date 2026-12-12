@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {newMaterial,newProcedure,newItem} from '../../src/domain';
-import {newCart,startCart,countCart,newSettings,projectSchedule,tomorrow} from '../../src/logistics';
+import {newCart,startCart,countCart,newSettings,projectSchedule,tomorrow,closingScheduleDays} from '../../src/logistics';
 
 test('carrito fijo móvil: faltantes, conteo offline, cierre y nueva revisión vacía',async({page,context})=>{
   await page.setViewportSize({width:390,height:844});
@@ -58,6 +58,7 @@ test('cierre: restaura respaldo 3, sin protocolo no inventa, offline conserva pr
   await page.getByLabel('Importar JSON').setInputFiles({name:'respaldo.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'ir-prep',version:3,records:[material,p,template,review,settings,schedule]}))});
   await expect(page.getByText('6 registros importados.')).toBeVisible();
   await page.getByRole('button',{name:'Cierre de jornada',exact:true}).click();
+  if(closingScheduleDays(new Date(),settings.timeZone).monday) await page.getByRole('button',{name:/^Mañana ·/}).click();
   await expect(page.getByText('Programación actualizada',{exact:true})).toHaveCount(2);
   await expect(page.getByText(/Sin protocolo configurado/).first()).toBeVisible();
   await expect(page.getByText('Faltante',{exact:true})).toBeVisible();

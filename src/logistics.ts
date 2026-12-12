@@ -10,6 +10,15 @@ export function dayInZone(now = new Date(), timeZone = Intl.DateTimeFormat().res
 export function tomorrow(now = new Date(), timeZone = 'America/Mexico_City') {
   return new Date(Date.parse(dayInZone(now, timeZone)+'T12:00:00Z')+86400000).toISOString().slice(0,10);
 }
+export function closingScheduleDays(now: Date, timeZone: string) {
+  const nextDay = tomorrow(now, timeZone);
+  const day = Date.parse(dayInZone(now, timeZone) + 'T12:00:00Z');
+  const weekday = new Date(day).getUTCDay();
+  const monday = weekday === 5 || weekday === 6
+    ? new Date(day + (8 - weekday) * 86400000).toISOString().slice(0, 10)
+    : undefined;
+  return {nextDay, monday};
+}
 export function newSettings(): ScheduleSettings {
   return {id:'logistics-settings',kind:'schedule-settings',name:'Conexión de programación',spreadsheet:scheduleSpreadsheet,timeZone:'America/Mexico_City',includeHGM:true,freshHours:12,aliases:[]};
 }
