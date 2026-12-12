@@ -137,7 +137,7 @@ function Dashboard({workspace, account, accountAction, authError, authBusy}: {
         <div><strong>{account?.displayName ?? 'Espacio personal'}</strong><small>{account ? 'Cuenta de Google' : 'En este dispositivo'}</small></div></div>
     </aside>
     <main>
-      <div className="topbar between"><span>{active ? 'Preparación' : nav.find(n => n.id === page)?.label}</span>
+      <div className="topbar between"><span>{active ? 'Preparación' : nav.find(n => n.id === page)?.label} <small>· {import.meta.env.VITE_APP_VERSION}</small></span>
         <button className={`sync ${view?.error ? 'danger' : conflicts.length ? 'attention' : ''}`} onClick={() => go('settings')}>
           {!view?.online ? <WifiOff size={16}/> : account ? <Cloud size={16}/> : <CloudOff size={16}/>} {syncText}</button></div>
       <div className="content">
