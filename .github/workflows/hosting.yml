@@ -1,0 +1,45 @@
+name: Firebase Hosting
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ir-prep-hosting
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: project-def5f49b-72e9-4bc3-8ad
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      VITE_FIREBASE_OWNER_EMAIL: ${{ secrets.VITE_FIREBASE_OWNER_EMAIL }}
+      VITE_SCHEDULE_SPREADSHEET_ID: ${{ secrets.VITE_SCHEDULE_SPREADSHEET_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Check deployment configuration
+        run: |
+          for name in FIREBASE_SERVICE_ACCOUNT VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_APP_ID VITE_FIREBASE_OWNER_EMAIL VITE_SCHEDULE_SPREADSHEET_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository secret: ${name}"
+              exit 1
+            fi
+          done
+      - run: npm run build
+      - name: Deploy Hosting
+        run: |
+          account_file="$RUNNER_TEMP/firebase-service-account.json"
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$account_file"
+          export GOOGLE_APPLICATION_CREDENTIALS="$account_file"
+          npx --yes firebase-tools@15 deploy --non-interactive --only hosting --config firebase.production.json --project "$VITE_FIREBASE_PROJECT_ID"

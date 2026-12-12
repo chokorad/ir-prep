@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'owner@example.invalid'
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function revision(id) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['token','version','value','changedAt'])
+        && data.keys().hasOnly(['token','version','value','changedAt'])
+        && data.token is string && data.token.size() == 36 && data.version is int
+        && data.changedAt is string && data.changedAt.size() <= 40
+        && data.value is map && data.value.id == id
+        && data.value.kind in ['material','procedure','case','feedback','cart-template','cart-review','schedule-settings','schedule'];
+    }
+    match /users/{uid}/records/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && revision(id) && request.resource.data.version == 1;
+      allow update: if owner(uid) && revision(id)
+        && request.resource.data.value.kind == resource.data.value.kind
+        && request.resource.data.version == resource.data.version + 1
+        && request.resource.data.token != resource.data.token;
+    }
+  }
+}
