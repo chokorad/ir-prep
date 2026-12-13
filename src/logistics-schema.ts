@@ -19,7 +19,7 @@ export const scheduleSettings = z.object({id, kind: z.literal('schedule-settings
   aliases: z.array(z.object({id, alias: name, protocol: id})).max(200).refine(unique),
 });
 export const scheduleEvent = z.object({id, day, time: z.string().regex(/^(\d{2}:\d{2}|Sin hora)$/),
-  protocol: id.nullable(), alias: id.nullable(), source: z.enum(['Upcoming','HGM']), count: z.number().int().min(1).max(1000), ambiguous: z.boolean(),
+  protocol: id.nullable(), assignedProtocol: id.optional(), alias: id.nullable(), source: z.enum(['Upcoming','HGM']), count: z.number().int().min(1).max(1000), ambiguous: z.boolean(),
 }).strict();
 export const schedule = z.object({id, kind: z.literal('schedule'), name: z.literal('Programación logística'),
   day, timeZone: z.literal('America/Mexico_City'), fetchedAt: z.string().datetime().nullable(), attemptedAt: z.string().datetime(),

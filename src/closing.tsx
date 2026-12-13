@@ -4,14 +4,14 @@ import {date, uid, newMaterial, type Entity, type Material, type Preparation, ty
 import {Field, errorText} from './editors';
 import {Modal, shortDate} from './widgets';
 import {cartMissing, cartReady, cartState, cartWhatsapp, closeCart, countCart, resetCartCount, dayInZone, demandWhatsapp, failedSchedule, forecast, newCart, newSettings, normalize, scheduleFresh, startCart, closingScheduleDays} from './logistics';
-import type {CartReview, CartTemplate, Schedule, ScheduleSettings} from './logistics-schema';
+import type {CartReview, CartTemplate, Schedule, ScheduleEvent, ScheduleSettings} from './logistics-schema';
 import type {LiveSchedule} from './live-details';
 import {authorizeSheets, readSchedule, SheetsError} from './sheets';
 
 export type SheetsAccess={token:string;expires:number};
-export function Closing({records,materials,procedures,write,openProtocol,cartOnly,access,setAccess,signedIn}: {
+export function Closing({records,materials,procedures,write,openProtocol,cartOnly,agendaOnly=false,access,setAccess,signedIn}: {
   records:Entity[];materials:Material[];procedures:Procedure[];write:(rows:Entity[])=>Promise<void>;
-  openProtocol:(p:Procedure)=>void;cartOnly:boolean;signedIn:boolean;access?:SheetsAccess;setAccess:(value:SheetsAccess|undefined)=>void;
+  openProtocol:(p:Procedure)=>void;cartOnly:boolean;agendaOnly?:boolean;signedIn:boolean;access?:SheetsAccess;setAccess:(value:SheetsAccess|undefined)=>void;
 }) {
   const template=records.find((r):r is CartTemplate=>r.kind==='cart-template'&&r.id==='daily-cart-template')??records.find((r):r is CartTemplate=>r.kind==='cart-template')??newCart();
   const settings=records.find((r):r is ScheduleSettings=>r.kind==='schedule-settings'&&r.id==='logistics-settings')??records.find((r):r is ScheduleSettings=>r.kind==='schedule-settings')??newSettings();
@@ -27,9 +27,13 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
   const currentDownload=snapshots.find(s=>s.day===target);
   const cached=currentDownload?.fetchedAt?currentDownload:snapshots.find(s=>!!s.fetchedAt)??currentDownload;
   const latestAttempt=currentDownload??cached;
-  const relevant=cached?.day===target?cached.events:[];
+  const relevant=cached?.day===target?cached.events.map(event=>({
+    ...event,protocol:event.assignedProtocol??event.protocol,
+  })).sort((a,b)=>a.time.localeCompare(b.time)):[];
   const needs=forecast(relevant,procedures,materials,reviews[0],settings.freshHours);
   const [modal,setModal]=useState<'template'|'settings'|'cart-export'|'demand-export'|null>(null);
+  const [assignment,setAssignment]=useState<ScheduleEvent>();
+  const [assignedProtocol,setAssignedProtocol]=useState('');
   const [live,setLive]=useState<LiveSchedule>();
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [online,setOnline]=useState(navigator.onLine);
@@ -44,6 +48,11 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
       if(!navigator.onLine)throw new SheetsError('offline');
       if(!auth||auth.expires<=Date.now())throw new SheetsError('authorization');
       next=await readSchedule(auth.token,settings,procedures,target,fetch,details=>{if(navigator.onLine&&document.visibilityState==='visible')setLive(details);},target===nextDay);
+      const assignments=new Map(currentDownload?.events.map(event=>[event.id,event.assignedProtocol]));
+      next.events=next.events.map(event=>{
+        const assignedProtocol=assignments.get(event.id);
+        return assignedProtocol?{...event,assignedProtocol}:event;
+      });
     } catch(e) {
       const code=e instanceof SheetsError?e.code:'source';
       if(code==='authorization')setAccess(undefined);
@@ -62,9 +71,9 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
   },[]);
   useEffect(()=>{
     const key=`${target}:${access?.expires??0}:${online}:${Math.floor(clock/900000)}`;
-    if(cartOnly||!access||!online||busy||auto.current===key)return;
+    if(cartOnly||!access||!online||busy||assignment||auto.current===key)return;
     auto.current=key;void run(()=>refresh());
-  },[cartOnly,access?.expires,online,target,nextDay,clock,busy,JSON.stringify(settings),JSON.stringify(procedures.map(p=>[p.id,p.name]))]);
+  },[cartOnly,access?.expires,online,target,nextDay,clock,busy,assignment,JSON.stringify(settings),JSON.stringify(procedures.map(p=>[p.id,p.name]))]);
   useEffect(()=>{
     if(!access||!signedIn){setLive(undefined);return;}
     const timeout=window.setTimeout(()=>setLive(undefined),Math.max(0,access.expires-Date.now()));
@@ -75,9 +84,9 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
   const cartStatus=review&&review.day!==today?'Revisión histórica; el carrito de hoy sigue pendiente':review?.outcome==='ready'&&cartReady(review)&&cartCountsFresh?'Carrito listo':review?.outcome==='pending'?'Revisado con pendientes':'Carrito pendiente de revisar';
   const criticalMissing=(review?.items.filter(i=>i.critical&&cartState(i)!=='verificado').length??template.items.filter(i=>i.critical).length)+needs.filter(n=>n.critical&&n.state!=='Disponible').length;
   return <div className="stack closing">
-    <header className="page-heading"><h1>{cartOnly?'Preparar carrito':'Cierre de jornada'}</h1><p>{today} · Carrito fijo y materiales especiales por separado.</p></header>
+    {!agendaOnly&&<header className="page-heading"><h1>{cartOnly?'Preparar carrito':'Cierre de jornada'}</h1><p>{today} · Carrito fijo y materiales especiales por separado.</p></header>}
     {error&&<p className="error" role="alert">{error}</p>}
-    <section className="panel stack">
+    {!agendaOnly&&<section className="panel stack">
       <div className="between wrap"><h2><ShoppingCart size={20}/> Carrito diario</h2><button onClick={()=>setModal('template')}><Settings size={16}/> Editar carrito fijo</button></div>
       <p>Cuenta físicamente cada material. La programación nunca modifica esta lista.</p>
       <div className="actions"><button className="primary" disabled={busy||!template.items.length} onClick={()=>void run(async()=>{const next=startCart(template);await write([next]);select(next.id);})}><Plus size={17}/> Nueva revisión de hoy</button>
@@ -93,7 +102,7 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
           <button className="primary" disabled={busy||!cartReady(review)||!cartCountsFresh||review.day!==today} onClick={()=>void run(()=>write([closeCart(review,true)]))}>Confirmar Carrito listo</button></>}</div>
       </>}
       <details><summary>Historial de revisiones ({reviews.length})</summary><div className="stack compact">{reviews.map(r=><button key={r.id} onClick={()=>select(r.id)}>{r.day} · {shortDate(r.date)} · {r.outcome==='ready'?'Carrito listo':r.outcome==='pending'?'Revisado con pendientes':'En revisión'}</button>)}</div></details>
-    </section>
+    </section>}
     {!cartOnly&&<section className="panel stack">
       <div className="between wrap"><h2><ClipboardList size={20}/> {target===nextDay?'Procedimientos de mañana':'Procedimientos del lunes'}</h2><button onClick={()=>setModal('settings')}><Settings size={16}/> Conexión y equivalencias</button></div>
       {monday&&<div className="actions" role="group" aria-label="Fecha de programación">
@@ -117,19 +126,37 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
         {details?.length?<div className="schedule-live">{details.map((detail,n)=><div className="schedule-person" key={n}><strong>{detail.procedure||p?.name||'Procedimiento por aclarar'}</strong>{detail.patient&&<span className="patient-reference">Nombre abreviado: {detail.patient}</span>}</div>)}</div>:<strong>{e.count} × {p?.name??'Procedimiento por vincular'}</strong>}
         <small>{e.source} · {e.count} procedimiento(s){p?` · Protocolo: ${p.name}`:''}</small>
         {e.ambiguous&&<><p className="error">Coincidencia entre fuentes: confirmar multiplicidad antes de preparar. Se conserva el mayor conteo por fuente.</p><EventCount initial={e.count} disabled={busy} save={count=>run(async()=>{if(!cached)return;await write([{...cached,events:cached.events.map(row=>row.id===e.id?{...row,count,ambiguous:false}:row)}]);})}/></>}
-        {p?<button disabled={busy} onClick={()=>openProtocol(p)}>Abrir checklist de preparación</button>:<p className="error">Sin protocolo configurado. Asocia una equivalencia para calcular sus materiales.</p>}
+        {!p&&<p className="muted">Sin protocolo configurado.</p>}
+        <div className="actions">
+          <button disabled={busy||!procedures.length} onClick={()=>{setAssignedProtocol(p?.id??'');setAssignment(e);}}>{p?'Cambiar preparación':'Asignar preparación'}</button>
+          {p&&<button disabled={busy} onClick={()=>openProtocol(p)}>Abrir checklist de preparación</button>}
+        </div>
+        {!procedures.length&&<p className="muted">Agrega un protocolo a la biblioteca para asignarlo.</p>}
       </article>;})}
-      <h3>Materiales adicionales y especiales</h3>
+      {!agendaOnly&&<><h3>Materiales adicionales y especiales</h3>
       <p className="muted">Se compara con el último conteo físico confirmado (máximo {settings.freshHours} h). No reserva existencias ni sustituye la verificación antes de cada procedimiento. La previsión puede cambiar tras consumos.</p>
       {needs.map(n=><article className="logistics-row" key={n.material}><strong>{n.quantity} × {n.name}</strong><span className={`pill ${n.state==='Disponible'?'success':'pending'}`}>{n.state}</span>
         <small>{n.available===null?'Sin conteo físico vigente':`Conteo verificado: ${n.available} · Faltan: ${n.missing}`}{n.critical?' · Indispensable':''}</small>
         {n.conditional&&<p className="error">Condiciones o coincidencias por confirmar. Revisa la checklist del procedimiento.</p>}</article>)}
-      <button className="align-start" disabled={!needs.length} onClick={()=>setModal('demand-export')}><Copy size={16}/> Material adicional para preparar o solicitar</button>
+      <button className="align-start" disabled={!needs.length} onClick={()=>setModal('demand-export')}><Copy size={16}/> Material adicional para preparar o solicitar</button></>}
     </section>}
-    {!cartOnly&&<section className="panel stack compact"><h2>Resumen de cierre</h2><p>{cartStatus}</p><p>{fresh?'Programación actualizada':'Programación no actualizada'}</p>
+    {!cartOnly&&!agendaOnly&&<section className="panel stack compact"><h2>Resumen de cierre</h2><p>{cartStatus}</p><p>{fresh?'Programación actualizada':'Programación no actualizada'}</p>
       <p>Procedimientos detectados: {cached?.day===target&&cached.fetchedAt?relevant.reduce((sum,e)=>sum+e.count,0):'Sin confirmar'}{relevant.some(e=>e.ambiguous)?' (hay coincidencias por resolver)':''}</p>
       <p>Materiales especiales pendientes: {needs.filter(n=>n.state!=='Disponible').length}</p><p>Materiales críticos faltantes o sin verificar: {criticalMissing}</p>
       {relevant.some(e=>!e.protocol||!procedures.some(p=>p.id===e.protocol))&&<p className="error">Hay procedimientos sin protocolo; los requerimientos todavía están incompletos.</p>}</section>}
+    {assignment&&<Modal title="Asignar preparación" close={()=>setAssignment(undefined)}>
+      <form className="stack" onSubmit={event=>{event.preventDefault();void run(async()=>{
+        if(!currentDownload||!currentDownload.events.some(row=>row.id===assignment.id)||!procedures.some(p=>p.id===assignedProtocol))throw new Error('La programación o la biblioteca cambió. Cierra la selección y vuelve a abrir el procedimiento.');
+        await write([{...currentDownload,events:currentDownload.events.map(row=>row.id===assignment.id?{...row,assignedProtocol}:row)}]);
+        setAssignment(undefined);
+      });}}>
+        <Field label="Preparación de la biblioteca"><select required value={assignedProtocol} onChange={event=>setAssignedProtocol(event.target.value)}>
+          <option value="">Selecciona una preparación</option>
+          {procedures.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></Field>
+        <button className="primary" disabled={busy||!assignedProtocol}>Guardar asignación</button>
+      </form>
+    </Modal>}
     {modal==='template'&&<Modal title="Carrito fijo" close={()=>setModal(null)}><CartEditor initial={template} materials={materials} save={async changes=>{await write(changes);setModal(null);}}/></Modal>}
     {modal==='settings'&&<Modal title="Conexión y equivalencias" close={()=>setModal(null)}><ScheduleEditor initial={settings} procedures={procedures} save={async v=>{await write([v]);auto.current='';setModal(null);}}/></Modal>}
     {(modal==='cart-export'||modal==='demand-export')&&<Modal title={modal==='cart-export'?'Faltantes del carrito':'Material adicional'} close={()=>setModal(null)}><PlainExport text={modal==='cart-export'&&review?cartWhatsapp(review):demandWhatsapp(needs)}/>{modal==='cart-export'&&review?.items.some(i=>cartState(i)==='pendiente')&&<p className="error">Quedan materiales sin contar. Esta lista solo incluye faltantes con cantidad conocida.</p>}</Modal>}

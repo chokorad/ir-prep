@@ -93,3 +93,25 @@ test('carrito se crea sin catálogo y puede editarse sin seleccionar otro materi
   await page.getByRole('button',{name:'Catálogo',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Material ficticio nuevo'})).toBeVisible();
 });
+
+test('inicio permite asignar una preparación de la biblioteca y conservarla al recargar',async({page})=>{
+  const protocol={...newProcedure(),name:'Preparación reutilizable'};
+  const settings=newSettings();
+  const {nextDay,monday}=closingScheduleDays(new Date(),settings.timeZone);
+  const day=monday??nextDay;
+  const schedule=projectSchedule([{source:'Upcoming',date:day,time:'07:30',procedure:'Variación ficticia'}],settings,[protocol],day);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Configuración',exact:true}).click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByLabel('Importar JSON').setInputFiles({name:'respaldo.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'ir-prep',version:3,records:[protocol,settings,schedule]}))});
+  await expect(page.getByText('3 registros importados.')).toBeVisible();
+  await page.getByRole('button',{name:'Procedimientos',exact:true}).click();
+  await page.getByRole('button',{name:'Asignar preparación',exact:true}).click();
+  await page.getByLabel('Preparación de la biblioteca').selectOption({label:'Preparación reutilizable'});
+  await page.getByRole('button',{name:'Guardar asignación',exact:true}).click();
+  await expect(page.getByText(/Protocolo: Preparación reutilizable/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Cambiar preparación',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Abrir checklist de preparación',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Iniciar checklist',exact:true})).toBeVisible();
+});

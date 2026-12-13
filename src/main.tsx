@@ -146,6 +146,7 @@ function Dashboard({workspace, account, accountAction, authError, authBusy}: {
         {active ? <CaseView key={active.id} value={active} materials={materials}
           incidents={feedback.filter(f => f.procedure === active.procedure)} procedure={procedureList.find(p => p.id === active.procedure)} write={write} back={() => setCase(undefined)}/>
           : page === 'cart' || page === 'closing' ? <Closing records={records} materials={materials} procedures={procedureList} write={write} cartOnly={page==='cart'} signedIn={!!account} access={sheetsAccess} setAccess={setSheetsAccess} openProtocol={procedure=>setScreen({type:'start',procedure})}/> : page === 'procedures' ? <>
+            <Closing records={records} materials={materials} procedures={procedureList} write={write} cartOnly={false} agendaOnly signedIn={!!account} access={sheetsAccess} setAccess={setSheetsAccess} openProtocol={procedure=>setScreen({type:'start',procedure})}/>
             <header className="hero">
               <div className="hero-art" aria-hidden="true"><span/><span/><span/><Activity size={92} strokeWidth={1.1}/></div>
               <div className="hero-content"><div className="hero-icon"><ClipboardList size={25}/></div>

@@ -212,7 +212,7 @@ export function openWorkspace(scope: string, account?: string) {
           case 'cart-template': return {...e, id, items: e.items.map(i => ({...i, material: copyId(i.material)}))};
           case 'cart-review': return {...e, id, items: e.items.map(i => ({...i, material: copyId(i.material)}))};
           case 'schedule-settings': return {...e, id, aliases: e.aliases.map(a => ({...a, protocol: copyId(a.protocol)}))};
-          case 'schedule': return {...e, id, events: e.events.map(i => ({...i, protocol: i.protocol ? copyId(i.protocol) : null}))};
+          case 'schedule': return {...e, id, events: e.events.map(i => ({...i, protocol: i.protocol ? copyId(i.protocol) : null, ...(i.assignedProtocol ? {assignedProtocol: copyId(i.assignedProtocol)} : {})}))};
           case 'feedback': return {...e, id, procedure: copyId(e.procedure), caseId: copyId(e.caseId), material: copyId(e.material)};
         }
       });

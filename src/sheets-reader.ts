@@ -62,7 +62,23 @@ export async function readSchedule(token:string, settings:ScheduleSettings, proc
     }
   }
   const details:LiveSchedule['details']={};
-  const result=projectSchedule(rows,settings,procedures,day,onLive?(event,sourceRows)=>{details[event.id]=sourceRows.map(r=>({procedure:procedureLabel(r.procedure),patient:r.patient??''}));}:undefined);
+  const eventIds=new Map<string,Promise<string>>();
+  const result=projectSchedule(rows,settings,procedures,day,(event,sourceRows)=>{
+    // Match a scheduled group across refreshes without keeping sheet text or row identifiers.
+    const labels=sourceRows.map(row=>typeof row.procedure==='string'?normalize(row.procedure):'').sort();
+    const key=JSON.stringify([day,event.time,event.source,event.count,labels]);
+    eventIds.set(event.id,crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
+      .then(bytes=>Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('')));
+    if(onLive)details[event.id]=sourceRows.map(row=>({procedure:procedureLabel(row.procedure),patient:row.patient??''}));
+  });
+  await Promise.all(result.events.map(async event=>{
+    const previousId=event.id;
+    event.id=await eventIds.get(previousId)!;
+    if(onLive&&event.id!==previousId){
+      details[event.id]=details[previousId];
+      delete details[previousId];
+    }
+  }));
   if(onLive)onLive({day,fetchedAt:result.fetchedAt!,details});
   return result;
 }

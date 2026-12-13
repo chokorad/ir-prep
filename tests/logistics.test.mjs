@@ -162,3 +162,13 @@ test('consulta anticipada muestra el procedimiento sin leer nombres de pacientes
   assert.ok(Object.values(live.details).flat().every(row=>row.patient===''));
   assert.ok(mock.calls.every(call=>new URL(call.url).searchParams.getAll('ranges').every(range=>!/^'(Upcoming|HGM)'![CF]/.test(range))));
 });
+
+test('las lecturas repetidas conservan el identificador de la programación para aplicar asignaciones',async()=>{
+  const first=await readSchedule('token',settings,[protocol],'2026-11-20',fakeSheets().request);
+  const next=await readSchedule('token',settings,[protocol],'2026-11-20',fakeSheets().request);
+  assert.deepEqual(next.events.map(event=>event.id),first.events.map(event=>event.id));
+  assert.equal(new Set(first.events.map(event=>event.id)).size,first.events.length);
+  first.events[0].assignedProtocol=protocol.id;
+  const restored=backup.parse({format:'ir-prep',version:3,records:[first]});
+  assert.equal(restored.records[0].events[0].assignedProtocol,protocol.id);
+});
