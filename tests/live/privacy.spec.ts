@@ -14,6 +14,8 @@ test('muestra procedimiento y nombre abreviado, los descarta offline y no los en
     await route.fulfill({json:body});
   });
   await page.goto('/tests/browser/live.html');
+  const nextDay=page.getByRole('button',{name:/^Mañana ·/});
+  if(await nextDay.isVisible()) await nextDay.click();
   await expect(page.getByText('Procedimiento ficticio sin vínculo',{exact:true})).toBeVisible();
   await expect(page.getByText('Nombre abreviado: Ana',{exact:true})).toBeVisible();
   await expect(page.getByText(/Completa Apellido Confidencial/)).toHaveCount(0);
@@ -22,5 +24,5 @@ test('muestra procedimiento y nombre abreviado, los descarta offline y no los en
   await context.setOffline(true);
   await expect(page.getByText('Nombre abreviado: Ana',{exact:true})).toHaveCount(0);
   await expect(page.getByText('Procedimiento ficticio sin vínculo',{exact:true})).toHaveCount(0);
-  await expect(page.getByText(/Programación no actualizada. La información/)).toBeVisible();
+  await expect(page.getByText(/Sin conexión · Consulta la última descarga/)).toBeVisible();
 });

@@ -104,23 +104,29 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
       <details><summary>Historial de revisiones ({reviews.length})</summary><div className="stack compact">{reviews.map(r=><button key={r.id} onClick={()=>select(r.id)}>{r.day} · {shortDate(r.date)} · {r.outcome==='ready'?'Carrito listo':r.outcome==='pending'?'Revisado con pendientes':'En revisión'}</button>)}</div></details>
     </section>}
     {!cartOnly&&<section className="panel stack">
-      <div className="between wrap"><h2><ClipboardList size={20}/> {target===nextDay?'Procedimientos de mañana':'Procedimientos del lunes'}</h2><button onClick={()=>setModal('settings')}><Settings size={16}/> Conexión y equivalencias</button></div>
+      <div className="between wrap"><h2><ClipboardList size={20}/> {target===nextDay?'Procedimientos de mañana':'Procedimientos del lunes'}</h2><div className="agenda-tools">
+        <button aria-label="Sincronizar programación" title="Sincronizar programación" disabled={busy||!online||!signedIn} onClick={()=>void run(async()=>{
+          const next=access&&access.expires>Date.now()?access:await authorizeSheets();
+          setAccess(next);
+          auto.current=`${target}:${next.expires}:${online}:${Math.floor(clock/900000)}`;
+          await refresh(next);
+        })}><RefreshCw size={18}/></button>
+        <button aria-label="Conexión y equivalencias" title="Conexión y equivalencias" onClick={()=>setModal('settings')}><Settings size={18}/></button>
+      </div></div>
       {monday&&<div className="actions" role="group" aria-label="Fecha de programación">
         <button className={target===monday?'selected':undefined} disabled={busy} aria-pressed={target===monday} onClick={()=>setSelectedScheduleDay(monday)}>Lunes · {monday}</button>
         <button className={target===nextDay?'selected':undefined} disabled={busy} aria-pressed={target===nextDay} onClick={()=>setSelectedScheduleDay(nextDay)}>Mañana · {nextDay}</button>
       </div>}
-      <p>{target} · Zona horaria de la hoja: {settings.timeZone}. Lectura de Upcoming{settings.includeHGM?' + HGM':''}.</p>
-      <div className="actions"><button disabled={busy||!online||!signedIn} onClick={()=>void run(async()=>{const next=await authorizeSheets();setAccess(next);auto.current=`${target}:${next.expires}:${online}:${Math.floor(clock/900000)}`;await refresh(next);})}>Conectar Google Sheets (solo lectura)</button>
-        <button disabled={busy} onClick={()=>void run(()=>refresh())}><RefreshCw size={16}/> Actualizar programación</button>
-        {access&&<button disabled={busy} onClick={()=>{auto.current='';setAccess(undefined);setLive(undefined);}}>Desconectar Sheets en este dispositivo</button>}</div>
-      <p role="status" className={fresh?'success-message':'error'}>{fresh?'Programación actualizada':'Programación no actualizada. La información puede estar desactualizada; no equivale a ausencia de procedimientos.'}</p>
-      <p className="muted">Última descarga correcta: {cached?.fetchedAt?shortDate(cached.fetchedAt):'Nunca'}{cached?.day!==target&&cached?` · Copia disponible del ${cached.day}`:''}.</p>
-      {!signedIn&&<p className="error">Inicia sesión con Google en Configuración antes de conectar Sheets.</p>}
-      {!access&&<p className="muted">Autoriza la lectura en Google para actualizar. El permiso de ChatGPT no se comparte con la PWA.</p>}
-      {latestAttempt?.error!=='none'&&latestAttempt?.error&&<p className="error">{({offline:'Sin conexión',authorization:'Autorización de Sheets pendiente',source:'Error al consultar la hoja',structure:'Estructura de hoja modificada'})[latestAttempt.error]}. Conservamos la última descarga correcta.</p>}
+      <p className="muted">{target}</p>
+      <div className="agenda-status">
+        <p role="status" className={fresh?'muted':latestAttempt?.error==='source'||latestAttempt?.error==='structure'?'error':'muted'}>
+          {busy?'Sincronizando…':fresh?'Programación actualizada':!online?'Sin conexión · Consulta la última descarga':!signedIn?'Inicia sesión para sincronizar':'Programación no actualizada'}
+          {!busy&&cached?.fetchedAt&&` · ${shortDate(cached.fetchedAt)}`}
+        </p>
+      </div>
       {cached&&cached.day!==target&&<details><summary>Ver última programación descargada — posiblemente desactualizada</summary>{cached.events.map(e=><p key={e.id}>{e.time} · {procedures.find(p=>p.id===e.protocol)?.name??'Sin protocolo configurado'} · {e.count} procedimiento(s)</p>)}</details>}
       {fresh&&!relevant.length&&<p>No hay procedimientos programados para {targetLabel} en las fuentes consultadas.</p>}
-      {!visibleLive&&relevant.length>0&&<p className="muted">Conecta o actualiza Sheets para ver {target===nextDay?'el procedimiento original y un nombre abreviado':'el procedimiento original'}. Esos detalles no se guardan en la copia offline.</p>}
+      {!visibleLive&&relevant.length>0&&<p className="muted">Sincroniza para ver los detalles de Sheets.</p>}
       {relevant.map(e=>{const p=procedures.find(p=>p.id===e.protocol),details=visibleLive?.details[e.id];return <article className="logistics-row schedule-card" key={e.id}>
         <span className="schedule-time">{e.time}</span>
         {details?.length?<div className="schedule-live">{details.map((detail,n)=><div className="schedule-person" key={n}><strong>{detail.procedure||p?.name||'Procedimiento por aclarar'}</strong>{detail.patient&&<span className="patient-reference">Nombre abreviado: {detail.patient}</span>}</div>)}</div>:<strong>{e.count} × {p?.name??'Procedimiento por vincular'}</strong>}
@@ -158,7 +164,7 @@ export function Closing({records,materials,procedures,write,openProtocol,cartOnl
       </form>
     </Modal>}
     {modal==='template'&&<Modal title="Carrito fijo" close={()=>setModal(null)}><CartEditor initial={template} materials={materials} save={async changes=>{await write(changes);setModal(null);}}/></Modal>}
-    {modal==='settings'&&<Modal title="Conexión y equivalencias" close={()=>setModal(null)}><ScheduleEditor initial={settings} procedures={procedures} save={async v=>{await write([v]);auto.current='';setModal(null);}}/></Modal>}
+    {modal==='settings'&&<Modal title="Conexión y equivalencias" close={()=>setModal(null)}>{access&&<button disabled={busy} onClick={()=>{auto.current='';setAccess(undefined);setLive(undefined);setModal(null);}}>Desconectar Google Sheets</button>}<ScheduleEditor initial={settings} procedures={procedures} save={async v=>{await write([v]);auto.current='';setModal(null);}}/></Modal>}
     {(modal==='cart-export'||modal==='demand-export')&&<Modal title={modal==='cart-export'?'Faltantes del carrito':'Material adicional'} close={()=>setModal(null)}><PlainExport text={modal==='cart-export'&&review?cartWhatsapp(review):demandWhatsapp(needs)}/>{modal==='cart-export'&&review?.items.some(i=>cartState(i)==='pendiente')&&<p className="error">Quedan materiales sin contar. Esta lista solo incluye faltantes con cantidad conocida.</p>}</Modal>}
   </div>;
 }

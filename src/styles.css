@@ -142,3 +142,17 @@ fieldset{border:1px solid var(--line);border-radius:10px}
 .protocol-materials p {
   white-space: pre-wrap;
 }
+
+.agenda-tools{display:flex;gap:6px;flex-shrink:0}
+.agenda-tools button{width:44px;padding:0}
+.agenda-status p{margin:0;font-size:.85rem}
+.schedule-card .schedule-live,.schedule-card>strong{min-width:0;overflow-wrap:break-word}
+.schedule-card .actions{flex:1 1 100%}
+@media(max-width:690px){
+  .procedure-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start}
+  .procedure-row .row-title h3{align-items:flex-start}
+  .procedure-row .procedure-name{overflow-wrap:break-word}
+  .procedure-row .actions{grid-column:2;justify-content:flex-start;margin-left:0}
+  .schedule-card>.schedule-time,.schedule-card>.schedule-live,.schedule-card>strong{flex:1 1 100%}
+  .closing [aria-label="Fecha de programación"]>button{flex:1 1 auto}
+}
